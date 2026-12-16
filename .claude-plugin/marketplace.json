@@ -1,0 +1,11 @@
+{
+  "name": "feature-artifacts",
+  "owner": { "name": "Hosam Mohamed" },
+  "plugins": [
+    {
+      "name": "feature-artifacts",
+      "source": "./",
+      "description": "Create API documentation, an API test round, a Postman collection and a requirements traceability matrix for a feature."
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+# `<PREFIX>.artifacts.json` format
+
+```json
+{
+  "prefix": "SP5",
+  "title": "Vendor contracts",
+  "scope": "Create, approve and list vendor contracts. Email sending is excluded.",
+  "codeRoot": "../..",
+  "apiDocs": ["CONTRACT_API.md"],
+  "headers": { "Accept-Language": "en" },
+  "roles": [
+    { "key": "AUTHOR_TOKEN", "description": "User with Create Contracts" },
+    { "key": "NO_ACCESS_TOKEN", "description": "Signed-in user without contract permissions" }
+  ],
+  "variables": [
+    { "key": "VENDOR_ID", "description": "Active vendor", "keep": true },
+    { "key": "PNG_BASE64", "description": "Small valid PNG", "value": "iVBORw0..." }
+  ],
+  "requirements": [
+    {
+      "id": "US12-AC1",
+      "story": "Create contract",
+      "text": "Contract code must be unique",
+      "source": "US-12",
+      "status": "implemented",
+      "code": ["app/Http/Requests/StoreContractRequest.php:24"],
+      "autoTests": ["tests/Feature/ContractTest.php::test_code_is_unique"]
+    },
+    {
+      "id": "US12-AC2",
+      "story": "Create contract",
+      "text": "The owner is notified by email",
+      "source": "US-12",
+      "status": "missing",
+      "note": "No notification is sent anywhere in the create flow."
+    }
+  ],
+  "endpoints": [
+    { "method": "POST", "path": "/api/contracts", "permission": "Create Contracts", "handler": "app/Http/Controllers/ContractController.php:31" },
+    { "method": "GET", "path": "/api/vendors", "auth": true, "external": true }
+  ],
+  "flows": [
+    {
+      "name": "00 - Setup",
+      "tests": [
+        { "id": "SETUP-01", "title": "Get vendors", "setup": true, "method": "GET", "path": "/api/vendors", "token": "AUTHOR_TOKEN",
+          "expect": { "status": 200 }, "capture": { "VENDOR_ID": "data[status=active].id" } }
+      ]
+    },
+    {
+      "name": "01 - Create contract",
+      "stateFlow": "Create -> Draft",
+      "tests": [
+        { "id": "CON-01", "title": "Create contract", "method": "POST", "path": "/api/contracts", "token": "AUTHOR_TOKEN",
+          "covers": ["US12-AC1"],
+          "body": { "code": "SP5-{{RUN_ID}}", "vendor_id": "{{num:VENDOR_ID}}" },
+          "expect": { "status": 201, "checks": [ { "path": "data.status", "equals": "draft" } ] },
+          "capture": { "CONTRACT_A_ID": "data.id" },
+          "expected": ["An audit entry is written (check in the database)"] },
+        { "id": "CON-02", "title": "Duplicate code is rejected", "method": "POST", "path": "/api/contracts", "token": "AUTHOR_TOKEN",
+          "covers": ["US12-AC1"],
+          "body": { "code": "SP5-{{RUN_ID}}", "vendor_id": "{{num:VENDOR_ID}}" },
+          "expect": { "status": 422, "checks": [ { "path": "errors.code", "exists": true } ] } }
+      ]
+    }
+  ],
+  "finalState": [ { "record": "Contract A: SP5-{{RUN_ID}}", "state": "draft" } ],
+  "limitations": ["Contracts have no tenant column, so codes are unique across all tenants."]
+}
+```
+
+## Fields
+
+- Unknown keys are errors, so a misspelled field cannot be ignored.
+- **codeRoot**: repository root, relative to this file or absolute. When set, every `code`, `handler` and `autoTests` reference is checked. Set it. Make the reference point at the line that enforces the requirement.
+- **headers**: added to every request. `Accept: application/json`, the bearer token and the JSON content type are added already.
+- **requirements[].status**: `implemented`, `partial`, `missing` or `out-of-scope`. All but the first need a `note`; the first two need `code`.
+- **requirements[].endpoints**: optional `"METHOD /path"` list. Endpoints called by the covering tests are added already.
+- **endpoints[].permission**: the role or permission the code enforces; it needs a 403 test. For endpoints open to every signed-in user use `"auth": true` instead, and for public ones neither. One or two 401 tests for the whole round are enough when the endpoints share the same authentication middleware.
+- **endpoints[].external**: the test round calls it but another feature owns it. It needs no documentation here.
+- **variables[].secret**: the value is hidden in Postman and must stay empty here.
+- **variables[].keep**: the tester may set the value; a capture will not replace it.
+- `BASE_URL`, `RUN_ID` (14 digits), `RUN_LETTERS` (6 capital letters) and `TODAY_UTC` exist already. Check them against field limits. When a unique value must come from a small pool, capture a free one in setup.
+- **flows[].description**: optional text above the flow's tests.
+
+## Tests
+
+- `path`: starts after the host and includes any prefix such as `/api`. Query strings are allowed.
+- `headers`: extra or replacement headers for this test.
+- `token`: a role key. Omit it for an anonymous request.
+- `body`: JSON. A numeric variable is written `"{{num:VENDOR_ID}}"` and is sent without quotes.
+- `form`: multipart instead of `body`: `[{ "key": "title", "value": "x" }, { "key": "file", "file": "sample.pdf" }]`. File paths are relative to the folder where the collection runs.
+- `covers`: only the requirements this test would fail for if they broke.
+- `setup`: true for steps that only prepare data.
+- `capture`: variable name to response path. The test fails if the value is empty.
+- `expected`: extra bullets for a person to verify; not checked automatically.
+- `script`: extra lines of Postman JavaScript, with `json` and `pick(json, path)` available. Use only when checks cannot express it.
+- `sets`: names of variables that `script` saves with `pm.environment.set`, so their order is checked and they are cleared on each run.
+- `example`: `{ "status": 201, "body": {...} }`, saved in the collection as an example response.
+
+## Checks
+
+Each check has a `path` and exactly one operator:
+
+| Operator | Passes when |
+|---|---|
+| `equals` / `notEquals` | The value is (not) this. Strings may contain variables, e.g. `"ITEM-{{CODE_A}}-0001"` |
+| `exists` | `true`: the key is present, even if null. `false`: absent |
+| `empty` | `true`: absent, null, `""`, `[]` or `{}`. `false`: has a value |
+| `contains` | The string, or the JSON text of a list or object, contains this |
+| `length` | The list or string has this length |
+| `every` | The list is not empty and every item matches, e.g. `{ "status": "active" }` |
+
+Paths: `data.id`, `data.items[0].id`, `data.lookups[domain=Scope].id` (first item where `domain` is `Scope`), or `""` for the whole body. Put a key that itself contains dots in brackets: Laravel returns `name.ar` as one key, so write `errors[name.ar]`. Use `data.items[code=SP5-1]` only with literal values; to find a record by variable, filter in the request or use `contains`.
