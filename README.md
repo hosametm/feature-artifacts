@@ -3,7 +3,7 @@
 A Claude Code skill that reads a feature's code and requirements and creates:
 
 - API documentation, one file per module
-- A frontend guide: what to send, what comes back, how to show it and what to do on each error
+- A frontend guide: what to send, what comes back, how to show it and what to do on each error, with pictures of the design if you have them
 - An ordered API test round
 - A Postman collection and environment, with every query param and body field explained: type, allowed values, default and when it is required
 - A requirements traceability matrix (Markdown and CSV), linking each requirement to its endpoint, code, tests and result

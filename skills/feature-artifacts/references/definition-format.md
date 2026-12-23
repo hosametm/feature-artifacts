@@ -83,6 +83,7 @@
 - **endpoints[].example**: `{ "query": "?period=this_month", "body": {...}, "response": {...} }`. A real call: `response` is the whole body as the code returns it, with invented values. Leave out `query` or `body` when not used.
 - **endpoints[].response**: every field of that example: `[{ "name": "data.items[].price", "type": "number", "nullable": true, "description": "Price without VAT. null = not priced yet." }]`, plus `values` for a fixed list. Say what a field means and what it already includes, so it is not calculated again. The checker compares it with the example both ways.
 - **endpoints[].screen**: short rules for showing the data: how to show null and zero, units and rounding, what must not be added or subtracted, when to load it again. Only what the code, story or design says.
+- **endpoints[].images** (optional): pictures of the screen, as `[{ "file": "images/orders.png", "alt": "Orders card" }]`. `file` is relative to the package folder and must exist. They appear at the top of the endpoint in `FRONTEND_GUIDE.md`.
 - **endpoints[].errors**: `[{ "status": 422, "when": "Code already exists", "error": "errors.code", "show": "Show it under the code field" }]`.
 - **endpoints[].external**: the test round calls it but another feature owns it. It needs no documentation here.
 - **variables[].secret**: the value is hidden in Postman and must stay empty here.

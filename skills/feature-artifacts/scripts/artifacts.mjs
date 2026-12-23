@@ -54,7 +54,7 @@ const KEYS = {
   definition: 'prefix title scope codeRoot apiDocs headers roles variables requirements endpoints flows finalState limitations',
   role: 'key description value', variable: 'key description value secret keep',
   requirement: 'id story text source status code autoTests endpoints note',
-  endpoint: 'method path permission auth handler external params fields title purpose response example errors screen', response: 'name type description values nullable', exampleOf: 'query body response', error: 'status when error show', param: 'name type description required values default example', flow: 'name description stateFlow tests',
+  endpoint: 'method path permission auth handler external params fields title purpose response example errors screen images', image: 'file alt', response: 'name type description values nullable', exampleOf: 'query body response', error: 'status when error show', param: 'name type description required values default example', flow: 'name description stateFlow tests',
   test: 'id title setup method path token headers body form covers expect capture sets expected script example', expect: 'status checks',
 };
 function check() {
@@ -79,6 +79,10 @@ function check() {
     const name = `${e.method} ${e.path}`;
     dup(arr(e.response).map(p => p.name), `response field of ${name}`);
     keys('exampleOf', e.example ?? {}, `${name} example`);
+    for (const x of arr(e.images)) {
+      keys('image', x, `${name} image`);
+      if (!x.file || !fs.existsSync(path.join(dir, x.file))) err(`${name}: image not found: ${x.file}`);
+    }
     for (const p of arr(e.response)) {
       keys('response', p, `${name} response ${p.name}`);
       if (!p.name || !p.type || !p.description) err(`${name}: response field ${p.name ?? '?'} needs a name, a type and a description`);
@@ -450,6 +454,7 @@ function frontendGuide() {
   own.forEach((e, i) => {
     out.push(`## ${i + 1}. ${name(e)}`);
     if (e.purpose) out.push(e.purpose);
+    out.push(...arr(e.images).map(x => `![${x.alt ?? name(e)}](${x.file})`));
     out.push('```http\n' + `${e.method} ${e.path}${e.example?.query ?? ''}` + '\n```');
     if (e.example?.body !== undefined) out.push(json(e.example.body));
     out.push(...inputs('What you can send', 'Param', arr(e.params)), ...inputs('Body', 'Field', arr(e.fields)));

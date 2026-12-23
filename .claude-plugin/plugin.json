@@ -1,6 +1,6 @@
 {
   "name": "feature-artifacts",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "license": "MIT",
   "description": "Create API documentation, a frontend guide, an API test round, a Postman collection and a requirements traceability matrix for a feature."
 }
