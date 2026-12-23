@@ -40,7 +40,7 @@ If the folder already exists, read its `.artifacts.json` and update it. Keep exi
 For every endpoint, follow the route through middleware, validation, the handler, the service and the response. Record:
 
 - Exact path including its prefix, method, and permission or policy.
-- Every field with its type, limits and allowed values.
+- Every field and query param with its type, limits, allowed values and default, and what it changes in the result. Say so when a param is accepted but has no effect.
 - The response shape as it is really returned, including any wrapper such as `data`.
 - The exact status and error body for each kind of rejection.
 - State transitions, side effects, audit entries and notifications.
@@ -59,6 +59,8 @@ Read `references/api-doc-template.md` and write one `<MODULE>_API.md` per module
 Read `references/definition-format.md`, then write `<PREFIX>.artifacts.json`.
 
 The definition is the file to maintain. If you generate a long one with a throwaway script, delete that script afterwards and edit the JSON from then on.
+
+Declare every query param of an endpoint in its `params` and every body field in its `fields`: description, type, allowed values, default, example, and when it is required. Postman shows them on each request, so a frontend developer can see what may be sent without opening the code. Say the same in the API document.
 
 Split each requirement until it is one testable statement: "code is unique" and "code is normalized to uppercase" are two rows. Then design tests as flows in which each step uses IDs captured by earlier ones:
 

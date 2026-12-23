@@ -54,7 +54,7 @@ const KEYS = {
   definition: 'prefix title scope codeRoot apiDocs headers roles variables requirements endpoints flows finalState limitations',
   role: 'key description value', variable: 'key description value secret keep',
   requirement: 'id story text source status code autoTests endpoints note',
-  endpoint: 'method path permission auth handler external', flow: 'name description stateFlow tests',
+  endpoint: 'method path permission auth handler external params fields', param: 'name type description required values default example', flow: 'name description stateFlow tests',
   test: 'id title setup method path token headers body form covers expect capture sets expected script example', expect: 'status checks',
 };
 function check() {
@@ -65,6 +65,16 @@ function check() {
   const keys = (kind, o, name) => Object.keys(o).filter(k => !KEYS[kind].split(' ').includes(k)).forEach(k => err(`${name}: unknown key "${k}"`));
   keys('definition', spec, 'definition');
   for (const [kind, xs] of [['role', spec.roles], ['variable', spec.variables], ['requirement', spec.requirements], ['endpoint', spec.endpoints], ['flow', spec.flows]]) xs.forEach(x => keys(kind, x, x.id ?? x.key ?? x.name ?? `${x.method} ${x.path}`));
+  for (const e of spec.endpoints) {
+    const name = `${e.method} ${e.path}`;
+    dup(arr(e.params).map(p => p.name), `param of ${name}`);
+    dup(arr(e.fields).map(p => p.name), `field of ${name}`);
+    for (const [kind, p] of [...arr(e.params).map(p => ['param', p]), ...arr(e.fields).map(p => ['field', p])]) {
+      keys('param', p, `${name} ${kind} ${p.name}`);
+      if (!p.name || !p.description) err(`${name}: ${kind} ${p.name ?? '?'} needs a name and a description`);
+      for (const v of varsIn(p.example)) if (![...BUILTIN, ...captured, ...spec.variables.map(x => x.key)].includes(v)) err(`${name}: ${kind} ${p.name} example uses undeclared variable {{${v}}}`);
+    }
+  }
   for (const t of spec.flows.flatMap(f => f.tests)) { keys('test', t, t.id); keys('expect', t.expect ?? {}, t.id); }
   const reqIds = new Set(spec.requirements.map(r => r.id));
   dup(spec.requirements.map(r => r.id), 'requirement ID');
@@ -91,6 +101,11 @@ function check() {
     }
     producedBy(t).forEach(v => available.add(v));
     if (t.body !== undefined && t.form) err(`${t.id}: has both body and form`);
+    const params = arr(endpointFor(t)?.params);
+    if (params.length) for (const [k] of queryOf(t)) if (!params.some(p => p.name === k)) err(`${t.id}: query param ${k} is not declared in the endpoint's params`);
+    const fields = arr(endpointFor(t)?.fields);
+    // A warning, not an error: a test may send an unknown field on purpose to prove it is ignored.
+    if (fields.length) for (const k of bodyFields(t)) if (!describedBy(fields, k)) warn(`${t.id}: body field ${k} is not declared in the endpoint's fields`);
     if (!endpointFor(t)) err(`${t.id}: ${t.method} ${t.path} matches no declared endpoint`);
     const proves = arr(t.expect?.checks).length || arr(t.script).length;
     if (!proves && !t.setup && ![204, 401, 403].includes(statuses(t)[0])) {
@@ -140,18 +155,28 @@ function check() {
   if (spec.endpoints.some(e => !e.external && (e.permission || e.auth)) && !tests.some(t => statuses(t).includes(401))) warn('no test sends a request without a valid token (401)');
 
   // API documents and declared endpoints must agree in both directions.
-  const documented = new Map();
+  const documented = new Map(), sections = new Map();
   for (const d of spec.apiDocs) {
     const f = path.join(dir, d);
     if (!fs.existsSync(f)) { err(`API document not found: ${d}`); continue; }
     const text = fs.readFileSync(f, 'utf8');
-    for (const m of text.matchAll(/^(GET|POST|PUT|PATCH|DELETE) (\S+)/gm)) documented.set(norm(m[1], m[2]), d);
+    for (const m of text.matchAll(/^(GET|POST|PUT|PATCH|DELETE) (\S+)/gm)) {
+      documented.set(norm(m[1], m[2]), d);
+      sections.set(norm(m[1], m[2]), text.slice(m.index).split(/^## /m)[0]);
+    }
     const table = new Set([...text.matchAll(/\| *`?(GET|POST|PUT|PATCH|DELETE)`? *\| *`([^`]+)`/g)].map(m => norm(m[1], m[2])));
     for (const [k, doc] of documented) if (doc === d && !table.has(k)) err(`${d}: ${k} has a section but is missing from the endpoint table`);
     for (const k of table) if (!documented.has(k)) err(`${d}: ${k} is in the endpoint table but has no section`);
   }
   const ours = new Set(spec.endpoints.map(e => norm(e.method, e.path)));
   for (const e of spec.endpoints) if (!e.external && !documented.has(norm(e.method, e.path))) err(`${e.method} ${e.path}: not documented in ${spec.apiDocs.join(', ') || 'any apiDocs file'}`);
+  for (const e of spec.endpoints) {
+    if (e.external) continue;
+    const name = `${e.method} ${e.path}`, section = sections.get(norm(e.method, e.path));
+    if (!arr(e.params).length && tests.some(t => endpointFor(t) === e && queryOf(t).length)) warn(`${name}: takes query params but declares none in "params", so Postman does not explain them`);
+    if (!arr(e.fields).length && tests.some(t => endpointFor(t) === e && bodyFields(t).length)) warn(`${name}: takes a body but declares no "fields", so Postman does not explain them`);
+    if (section) for (const [kind, p] of [...arr(e.params).map(p => ['param', p]), ...arr(e.fields).map(p => ['field', p])]) if (!section.includes(`\`${p.name}\``)) err(`${name}: ${kind} ${p.name} is not described in the endpoint's section of the API document`);
+  }
   for (const [k, d] of documented) if (!ours.has(k)) err(`${d}: documents ${k}, which is not declared in endpoints`);
 }
 const coverage = r => tests.filter(t => arr(t.covers).includes(r.id));
@@ -228,6 +253,38 @@ function headersOf(t) {
   return Object.entries(h);
 }
 const url = t => `{{BASE_URL}}${t.path}`;
+const queryOf = t => (t.path.split('?')[1] ?? '').split('&').filter(Boolean).map(q => { const i = q.indexOf('='); return i < 0 ? [q, ''] : [q.slice(0, i), q.slice(i + 1)]; });
+// Names of the body fields a test sends: "vendor.name", "items[].price". Form keys such as items[0][price] become the same.
+function bodyFields(t) {
+  const walk = (v, name) => Array.isArray(v) ? (v.length ? v.flatMap(x => walk(x, `${name}[]`)) : [name])
+    : v && typeof v === 'object' && Object.keys(v).length ? Object.entries(v).flatMap(([k, x]) => walk(x, name ? `${name}.${k}` : k)) : [name];
+  const names = t.form ? t.form.map(x => fieldName(x.key)) : t.body === undefined ? [] : walk(t.body, '');
+  return [...new Set(names.filter(Boolean))];
+}
+const fieldName = k => k.replace(/\[(\d*)\]/g, '[]').replace(/\[([^\]]+)\]/g, '.$1');
+// A declared parent such as "settings" or "tags" also describes what is inside it.
+const describedBy = (fields, k) => fields.filter(f => k === f.name || k.startsWith(`${f.name}.`) || k.startsWith(`${f.name}[`)).sort((a, b) => b.name.length - a.name.length)[0];
+// required is true, false or the condition, such as "when period is custom".
+const requiredText = (p, yes, no) => typeof p.required === 'string' ? `${yes} ${p.required}` : p.required ? yes : no;
+const paramRules = p => [requiredText(p, 'Required', 'Optional'), p.type && `Type: ${p.type}`, p.values ? `Allowed: ${arr(p.values).join(', ')}` : '', p.default !== undefined ? `Default: ${p.default}` : ''].filter(Boolean).join('. ') + '.';
+// Every declared query param is listed on every request; the ones a test does not send are there but switched off.
+function postmanUrl(t) {
+  const params = arr(endpointFor(t)?.params);
+  if (!params.length) return url(t);
+  const used = queryOf(t), about = k => { const p = params.find(x => x.name === k); return p ? `${p.description} ${paramRules(p)}` : ''; };
+  return {
+    raw: url(t), host: ['{{BASE_URL}}'], path: segs(t.path),
+    query: [
+      ...used.map(([key, value]) => ({ key, value, description: about(key) })),
+      ...params.filter(p => !used.some(([k]) => k === p.name)).map(p => ({ key: p.name, value: String(p.example ?? arr(p.values)[0] ?? ''), description: about(p.name), disabled: true }))],
+  };
+}
+function postmanDescription(t) {
+  const about = (title, head, ps) => ps.length ? [`**${title}**`, table([head, 'Type', 'Required', 'Allowed values', 'Default', 'Description'],
+    ps.map(p => [code(p.name), p.type ?? 'string', requiredText(p, 'Yes', 'No'), arr(p.values).map(code).join(', '), p.default ?? '', p.description]))] : [];
+  return [arr(t.covers).length ? `Covers: ${t.covers.join(', ')}` : 'Setup',
+    ...about('Query params', 'Param', arr(endpointFor(t)?.params)), ...about('Body fields', 'Field', arr(endpointFor(t)?.fields))].join('\n\n');
+}
 
 function collection() {
   const script = (listen, exec) => ({ listen, script: { type: 'text/javascript', exec } });
@@ -245,9 +302,12 @@ function collection() {
     item: spec.flows.map(f => ({
       name: f.name,
       item: f.tests.map(t => {
-        const request = { method: t.method, header: headersOf(t).map(([key, value]) => ({ key, value, type: 'text' })), url: url(t), description: arr(t.covers).length ? `Covers: ${t.covers.join(', ')}` : 'Setup' };
+        const request = { method: t.method, header: headersOf(t).map(([key, value]) => ({ key, value, type: 'text' })), url: postmanUrl(t), description: postmanDescription(t) };
         if (t.body !== undefined) request.body = { mode: 'raw', raw: bodyText(t), options: { raw: { language: 'json' } } };
-        if (t.form) request.body = { mode: 'formdata', formdata: t.form.map(x => x.file ? { key: x.key, type: 'file', src: x.file } : { key: x.key, type: 'text', value: String(x.value) }) };
+        if (t.form) request.body = { mode: 'formdata', formdata: t.form.map(x => {
+          const f = describedBy(arr(endpointFor(t)?.fields), fieldName(x.key)), description = f ? { description: `${f.description} ${paramRules(f)}` } : {};
+          return x.file ? { key: x.key, type: 'file', src: x.file, ...description } : { key: x.key, type: 'text', value: String(x.value), ...description };
+        }) };
         const item = {
           name: `${t.id} ${t.title}`, request,
           response: t.example ? [{ name: `${t.example.status} example`, originalRequest: request, code: t.example.status, status: '', _postman_previewlanguage: 'json', header: [{ key: 'Content-Type', value: 'application/json' }], body: JSON.stringify(t.example.body, null, 2) }] : [],

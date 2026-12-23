@@ -4,7 +4,7 @@ A Claude Code skill that reads a feature's code and requirements and creates:
 
 - API documentation, one file per module
 - An ordered API test round
-- A Postman collection and environment
+- A Postman collection and environment, with every query param and body field explained: type, allowed values, default and when it is required
 - A requirements traceability matrix (Markdown and CSV), linking each requirement to its endpoint, code, tests and result
 
 The test round, collection and matrix are generated from one definition file, so they always agree. A checker reports untested requirements and endpoints, weak tests, undocumented endpoints and code references that do not exist.

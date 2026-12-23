@@ -64,7 +64,7 @@ Behavior:
 
 Guidance:
 
-- Use table rows for query parameters too: name, rules, default, and whether it accepts several values.
+- Use table rows for query parameters too: name, allowed values and rules, default, what it changes, and whether it accepts several values. List the same ones in the definition's `params`, and body fields in its `fields`, with the same names (`items[].price`); the checker compares the two.
 - Include messages the interface shows, in each language the API returns.
 - Use invented names, phone numbers and IDs in examples, never values from a real database.
 - Test results belong in the matrix, not here, where they go out of date.
