@@ -5,7 +5,7 @@
     {
       "name": "feature-artifacts",
       "source": "./",
-      "description": "Create API documentation, an API test round, a Postman collection and a requirements traceability matrix for a feature."
+      "description": "Create API documentation, a frontend guide, an API test round, a Postman collection and a requirements traceability matrix for a feature."
     }
   ]
 }

@@ -54,7 +54,7 @@ const KEYS = {
   definition: 'prefix title scope codeRoot apiDocs headers roles variables requirements endpoints flows finalState limitations',
   role: 'key description value', variable: 'key description value secret keep',
   requirement: 'id story text source status code autoTests endpoints note',
-  endpoint: 'method path permission auth handler external params fields', param: 'name type description required values default example', flow: 'name description stateFlow tests',
+  endpoint: 'method path permission auth handler external params fields title purpose response example errors screen', response: 'name type description values nullable', exampleOf: 'query body response', error: 'status when error show', param: 'name type description required values default example', flow: 'name description stateFlow tests',
   test: 'id title setup method path token headers body form covers expect capture sets expected script example', expect: 'status checks',
 };
 function check() {
@@ -74,6 +74,26 @@ function check() {
       if (!p.name || !p.description) err(`${name}: ${kind} ${p.name ?? '?'} needs a name and a description`);
       for (const v of varsIn(p.example)) if (![...BUILTIN, ...captured, ...spec.variables.map(x => x.key)].includes(v)) err(`${name}: ${kind} ${p.name} example uses undeclared variable {{${v}}}`);
     }
+  }
+  for (const e of spec.endpoints) {
+    const name = `${e.method} ${e.path}`;
+    dup(arr(e.response).map(p => p.name), `response field of ${name}`);
+    keys('exampleOf', e.example ?? {}, `${name} example`);
+    for (const p of arr(e.response)) {
+      keys('response', p, `${name} response ${p.name}`);
+      if (!p.name || !p.type || !p.description) err(`${name}: response field ${p.name ?? '?'} needs a name, a type and a description`);
+    }
+    for (const x of arr(e.errors)) { keys('error', x, `${name} error ${x.status}`); if (!Number.isInteger(x.status) || !x.when || !x.show) err(`${name}: each error needs a status, when it happens and what to show`); }
+    if (e.external) continue;
+    // The example and the described fields must be the same set, or the frontend builds on a field that is not there.
+    if (!arr(e.response).length || e.example?.response === undefined) warn(`${name}: no response fields and example, so the frontend guide does not say what comes back`);
+    else {
+      const shown = leaves(e.example.response, '');
+      for (const k of shown) if (!describedBy(e.response, k)) err(`${name}: the example response has ${k}, which "response" does not describe`);
+      for (const p of e.response) if (!shown.some(k => k === p.name || describedBy([p], k))) err(`${name}: response field ${p.name} is not in the example response`);
+      for (const p of e.response) for (const v of valuesAt(e.example.response, p.name)) if (v === null && !p.nullable) err(`${name}: response field ${p.name} is null in the example but not marked nullable`);
+    }
+    for (const s of new Set(tests.filter(t => endpointFor(t) === e && isNegative(t)).flatMap(statuses))) if (!arr(e.errors).some(x => x.status === s)) warn(`${name}: a test expects ${s}, but "errors" does not tell the frontend what to do with it`);
   }
   for (const t of spec.flows.flatMap(f => f.tests)) { keys('test', t, t.id); keys('expect', t.expect ?? {}, t.id); }
   const reqIds = new Set(spec.requirements.map(r => r.id));
@@ -255,12 +275,14 @@ function headersOf(t) {
 const url = t => `{{BASE_URL}}${t.path}`;
 const queryOf = t => (t.path.split('?')[1] ?? '').split('&').filter(Boolean).map(q => { const i = q.indexOf('='); return i < 0 ? [q, ''] : [q.slice(0, i), q.slice(i + 1)]; });
 // Names of the body fields a test sends: "vendor.name", "items[].price". Form keys such as items[0][price] become the same.
-function bodyFields(t) {
+function leaves(value, root) {
   const walk = (v, name) => Array.isArray(v) ? (v.length ? v.flatMap(x => walk(x, `${name}[]`)) : [name])
     : v && typeof v === 'object' && Object.keys(v).length ? Object.entries(v).flatMap(([k, x]) => walk(x, name ? `${name}.${k}` : k)) : [name];
-  const names = t.form ? t.form.map(x => fieldName(x.key)) : t.body === undefined ? [] : walk(t.body, '');
-  return [...new Set(names.filter(Boolean))];
+  return [...new Set(walk(value, root).filter(Boolean))];
 }
+const bodyFields = t => t.form ? [...new Set(t.form.map(x => fieldName(x.key)))] : t.body === undefined ? [] : leaves(t.body, '');
+// Every value found at a field name such as "data.items[].price".
+const valuesAt = (value, name) => name.replace(/\[\]/g, '.[]').split('.').filter(Boolean).reduce((vs, k) => vs.flatMap(v => k === '[]' ? arr(v) : v && typeof v === 'object' && k in v ? [v[k]] : []), [value]);
 const fieldName = k => k.replace(/\[(\d*)\]/g, '[]').replace(/\[([^\]]+)\]/g, '.$1');
 // A declared parent such as "settings" or "tags" also describes what is inside it.
 const describedBy = (fields, k) => fields.filter(f => k === f.name || k.startsWith(`${f.name}.`) || k.startsWith(`${f.name}[`)).sort((a, b) => b.name.length - a.name.length)[0];
@@ -411,6 +433,35 @@ function testRound() {
   return out.join('\n\n') + '\n';
 }
 
+// ---------- frontend guide ----------
+function frontendGuide() {
+  const own = spec.endpoints.filter(e => !e.external);
+  const name = e => e.title ?? `${e.method} ${e.path}`;
+  const example = p => p.example === undefined || varsIn(p.example).length ? '' : code(p.example);
+  const inputs = (title, head, ps) => ps.length ? [`### ${title}`, table([head, 'Type', 'Required', 'Allowed values', 'Default', 'Example', 'Description'],
+    ps.map(p => [code(p.name), p.type ?? 'string', requiredText(p, 'Yes', 'No'), arr(p.values).map(code).join(', '), p.default ?? '', example(p), p.description]))] : [];
+  const json = x => '```json\n' + JSON.stringify(x, null, 2) + '\n```';
+  const signedIn = own.some(e => e.permission || e.auth);
+  const out = [`# ${spec.title} - Frontend Guide`, generated,
+    `Rules and calculations are in ${spec.apiDocs.map(d => `[${d}](${d})`).join(', ') || 'the API document'}. To try the requests, import \`${spec.prefix}.postman_collection.json\`.`,
+    '## Every request',
+    '```http\n' + ['Accept: application/json', ...(signedIn ? ['Authorization: Bearer <token>'] : []), ...Object.entries(spec.headers ?? {}).map(([k, v]) => `${k}: ${v}`)].join('\n') + '\n```',
+    table(['#', 'Request', 'Used for', 'Permission'], own.map((e, i) => [i + 1, code(`${e.method} ${e.path}`), e.purpose ?? name(e), e.permission ? code(e.permission) : e.auth ? 'Any signed-in user' : 'Public']))];
+  own.forEach((e, i) => {
+    out.push(`## ${i + 1}. ${name(e)}`);
+    if (e.purpose) out.push(e.purpose);
+    out.push('```http\n' + `${e.method} ${e.path}${e.example?.query ?? ''}` + '\n```');
+    if (e.example?.body !== undefined) out.push(json(e.example.body));
+    out.push(...inputs('What you can send', 'Param', arr(e.params)), ...inputs('Body', 'Field', arr(e.fields)));
+    if (e.example?.response !== undefined) out.push('### What comes back', json(e.example.response));
+    if (arr(e.response).length) out.push(table(['Field', 'Type', 'Can be null', 'Meaning'],
+      e.response.map(p => [code(p.name), p.values ? `${p.type}: ${arr(p.values).map(code).join(', ')}` : p.type, p.nullable ? 'Yes' : 'No', p.description])));
+    if (arr(e.screen).length) out.push('### On the screen', e.screen.map(x => `- ${x}`).join('\n'));
+    if (arr(e.errors).length) out.push('### Errors', table(['Status', 'When', 'In the response', 'What to do'], e.errors.map(x => [x.status, x.when, x.error ? code(x.error) : '', x.show])));
+  });
+  return out.join('\n\n') + '\n';
+}
+
 function reqRow(r) {
   const ts = coverage(r), auto = arr(r.autoTests), rs = ts.map(resultOf);
   const result = !ts.length ? (auto.length ? 'See automated tests' : 'No test') : rs.includes('Fail') ? 'Fail' : rs.every(x => x === 'Pass') ? (r.status === 'implemented' ? 'Pass' : `Pass (${r.status})`) : rs.includes('Stale') ? 'Stale' : rs.every(x => x === 'Not run') ? 'Not run' : 'Partly run';
@@ -470,6 +521,7 @@ if (cmd !== 'check') {
     [`${p}.postman_collection.json`]: JSON.stringify(collection(), null, 2) + '\n',
     [`${p}.postman_environment.json`]: JSON.stringify(environment(), null, 2) + '\n',
     'API_TEST_ROUND.md': testRound(),
+    'FRONTEND_GUIDE.md': frontendGuide(),
     'TRACEABILITY_MATRIX.md': matrix(),
     'TRACEABILITY_MATRIX.csv': matrixCsv(),
   };

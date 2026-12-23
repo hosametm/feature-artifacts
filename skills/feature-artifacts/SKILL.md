@@ -1,6 +1,6 @@
 ---
 name: feature-artifacts
-description: Create the API artifact package for a feature, story or sprint - API documentation (MODULE_API.md), an ordered API test round, a Postman collection and environment, and a requirements traceability matrix. Use whenever the user asks for feature artifacts, an API test round, a Postman collection for a new feature, a traceability matrix or RTM, acceptance-criteria coverage, or handover docs for QA or frontend after building an API, even if they name only one of these files. Also use to update an existing package after the code changes.
+description: Create the API artifact package for a feature, story or sprint - API documentation (MODULE_API.md), an ordered API test round, a Postman collection and environment, a frontend integration guide, and a requirements traceability matrix. Use whenever the user asks for feature artifacts, an API test round, a Postman collection for a new feature, a traceability matrix or RTM, acceptance-criteria coverage, or handover docs for QA or frontend after building an API, even if they name only one of these files. Also use to update an existing package after the code changes.
 ---
 
 # Feature artifacts
@@ -12,6 +12,7 @@ Produce one folder that tells QA, frontend and reviewers what a feature does, ho
 | `<PREFIX>.artifacts.json` | You. The single definition of requirements, endpoints and tests |
 | `<MODULE>_API.md` (one per module) | You, from the code |
 | `<PREFIX>.postman_collection.json`, `<PREFIX>.postman_environment.json` | Script |
+| `FRONTEND_GUIDE.md` | Script |
 | `API_TEST_ROUND.md` | Script |
 | `TRACEABILITY_MATRIX.md`, `TRACEABILITY_MATRIX.csv` | Script |
 | `<PREFIX>.results.json` | Script, after a test run is imported |
@@ -61,6 +62,8 @@ Read `references/definition-format.md`, then write `<PREFIX>.artifacts.json`.
 The definition is the file to maintain. If you generate a long one with a throwaway script, delete that script afterwards and edit the JSON from then on.
 
 Declare every query param of an endpoint in its `params` and every body field in its `fields`: description, type, allowed values, default, example, and when it is required. Postman shows them on each request, so a frontend developer can see what may be sent without opening the code. Say the same in the API document.
+
+`FRONTEND_GUIDE.md` is for the developer who builds the screen and never opens the backend. It is generated from each endpoint's `title`, `purpose`, `params`, `fields`, `example`, `response`, `screen` and `errors`, so fill them for every endpoint the interface calls. Copy the response from a real one or from the code that builds it, and mark every field that can be null. Read the generated guide once as that developer: everything needed to build the screen must be there, with nothing about tables, classes or queries.
 
 Split each requirement until it is one testable statement: "code is unique" and "code is normalized to uppercase" are two rows. Then design tests as flows in which each step uses IDs captured by earlier ones:
 
